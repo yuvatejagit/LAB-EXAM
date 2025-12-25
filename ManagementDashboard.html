@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Task Manager Dashboard</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 20px; }
+    h1 { margin-bottom: 10px; }
+    #controls { margin-bottom: 10px; }
+    #controls input { padding: 5px; width: 250px; }
+    #controls button { padding: 5px 10px; margin-left: 5px; }
+    #filter { margin-left: 10px; }
+    #tasks { list-style: none; padding: 0; margin-top: 10px; }
+    #tasks li { padding: 6px; border-bottom: 1px solid #ddd; cursor: pointer; }
+    #tasks li.done { text-decoration: line-through; color: gray; }
+    #error { color: red; margin-top: 10px; height: 18px; }
+  </style>
+</head>
+<body>
+  <h1>Task Manager Dashboard</h1>
+
+  <div id="controls">
+    <input id="task-input" type="text" placeholder="Enter task..." />
+    <button id="add-btn">Add Task</button>
+    <button id="load-external-btn">Load External Tasks</button>
+
+    <label for="filter">Filter:</label>
+    <select id="filter">
+      <option value="all">All</option>
+      <option value="completed">Completed</option>
+      <option value="pending">Pending</option>
+    </select>
+  </div>
+
+  <ul id="tasks"></ul>
+  <div id="error"></div>
+
+  <script>
+    const TASKS_KEY = "tasks";
+    const PREF_KEY = "taskPreferences";
+
+    // ---- Utility: show error message in UI ----
+    function showError(msg) {
+      document.getElementById("error").textContent = msg;
+      if (msg) {
+        setTimeout(() => (document.getElementById("error").textContent = ""), 4000);
+      }
+    }
+
+    // ---- Safe JSON parse for localStorage data ----
+    function safeParse(str, fallback) {
+      if (!str) return fallback;
+      try {
+        return JSON.parse(str);
+      } catch (e) {
+        showError("Stored data is corrupted. Resetting.");
+        return fallback;
+      }
+    }
+
+    // ---- Load / save tasks and preferences from localStorage ----
+    function loadTasks() {
+      const data = localStorage.getItem(TASKS_KEY);
+      return safeParse(data, []);
+    }
+
+    function saveTasks(tasks) {
+      try {
+        localStorage.setItem(TASKS_KEY, JSON.stringify(tasks));
+      } catch (e) {
+        showError("Unable to save tasks (storage error).");
+      }
+    }
+
+    function loadPreferences() {
+      const data = localStorage.getItem(PREF_KEY);
+      return safeParse(data, { filter: "all" });
+    }
+
+    function savePreferences(prefs) {
+      try {
+        localStorage.setItem(PREF_KEY, JSON.stringify(prefs));
+      } catch (e) {
+        showError("Unable to save preferences.");
+      }
+    }
+
+    let tasks = loadTasks();
+    let preferences = loadPreferences();
+
+    const taskInput = document.getElementById("task-input");
+    const addBtn = document.getElementById("add-btn");
+    const tasksList = document.getElementById("tasks");
+    const filterSelect = document.getElementById("filter");
+    const loadExternalBtn = document.getElementById("load-external-btn");
+
+    // ---- Render tasks according to filter preference ----
+    function renderTasks() {
+      tasksList.innerHTML = "";
+      filterSelect.value = preferences.filter;
+
+      let visible = tasks;
+      if (preferences.filter === "completed") {
+        visible = tasks.filter(t => t.completed);
+      } else if (preferences.filter === "pending") {
+        visible = tasks.filter(t => !t.completed);
+      }
+
+      visible.forEach(task => {
+        const li = document.createElement("li");
+        li.textContent = task.text;
+        if (task.completed) li.classList.add("done");
+        li.onclick = () => toggleTask(task.id);
+        tasksList.appendChild(li);
+      });
+    }
+
+    // ---- CRUD operations ----
+    function addTask(text) {
+      if (!text.trim()) {
+        showError("Task text cannot be empty.");
+        return;
+      }
+      tasks.push({ id: Date.now(), text: text.trim(), completed: false });
+      saveTasks(tasks);
+      renderTasks();
+      taskInput.value = "";
+    }
+
+    function toggleTask(id) {
+      tasks = tasks.map(t =>
+        t.id === id ? { ...t, completed: !t.completed } : t
+      );
+      saveTasks(tasks);
+      renderTasks();
+    }
+
+    function setFilter(filter) {
+      preferences.filter = filter;
+      savePreferences(preferences);
+      renderTasks();
+    }
+
+    // ---- Fetch external data with try/catch ----
+    async function loadExternalTasks() {
+      try {
+        showError(""); // clear previous
+        const res = await fetch("https://jsonplaceholder.typicode.com/todos?_limit=3");
+        if (!res.ok) {
+          throw new Error("HTTP " + res.status);
+        }
+        const data = await res.json();
+        data.forEach(item => {
+          tasks.push({
+            id: "ext-" + item.id,
+            text: item.title,
+            completed: item.completed
+          });
+        });
+        saveTasks(tasks);
+        renderTasks();
+      } catch (err) {
+        showError("Failed to load external tasks: " + err.message);
+      }
+    }
+
+    // ---- Event listeners ----
+    addBtn.addEventListener("click", () => addTask(taskInput.value));
+    taskInput.addEventListener("keyup", e => {
+      if (e.key === "Enter") addTask(taskInput.value);
+    });
+    filterSelect.addEventListener("change", e => setFilter(e.target.value));
+    loadExternalBtn.addEventListener("click", loadExternalTasks);
+
+    // ---- Initial render ----
+    renderTasks();
+  </script>
+</body>
+</html>
+
